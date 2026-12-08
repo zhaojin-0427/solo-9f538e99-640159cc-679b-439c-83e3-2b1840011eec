@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>舞蹈换位排练台 · Flask 演示</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">舞</span>
+    <div>
+      <h1>舞蹈换位排练台</h1>
+      <p>教练录路线 · 按拍调度 · 领排回报 · 撞位退回 · 实到重排</p>
+    </div>
+  </div>
+  <div class="top-actions" id="topActions" hidden>
+    <span class="status-pill" id="statusPill"></span>
+    <button type="button" class="btn ghost" id="btnRestartTop">按原配置重开</button>
+    <button type="button" class="btn ghost" id="btnNewTop">返回编排</button>
+  </div>
+</header>
+
+<main class="page">
+
+  <!-- ============ 配置 / 编排视图 ============ -->
+  <section id="setupView" class="view">
+    <div class="setup-grid">
+      <div class="panel config-panel">
+        <h2><span class="step-no">1</span> 填写排练要求</h2>
+
+        <div class="form-row">
+          <label class="field">
+            <span>限拍（最多拍数）</span>
+            <input type="number" id="cfgBeatLimit" min="1" max="30" step="1" value="6" inputmode="numeric">
+          </label>
+          <label class="field">
+            <span>网格列数</span>
+            <select id="cfgCols"></select>
+          </label>
+          <label class="field">
+            <span>网格行数</span>
+            <select id="cfgRows"></select>
+          </label>
+          <label class="field">
+            <span>路线人数（≤5）</span>
+            <select id="cfgCount"></select>
+          </label>
+        </div>
+
+        <fieldset class="strategy-field">
+          <legend>排法优先目标</legend>
+          <label class="radio-card">
+            <input type="radio" name="cfgStrategy" value="early" checked>
+            <span><strong>尽早站齐</strong><small>优先最短拍数全员到位；同拍数下少安排跟进步</small></span>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="cfgStrategy" value="low_follow">
+            <span><strong>少跟进步</strong><small>尽量少安排依赖别人同拍腾位的步子；可接受更多拍</small></span>
+          </label>
+        </fieldset>
+
+        <div class="dancer-editor-head">
+          <h2><span class="step-no">2</span> 录制每人路线</h2>
+          <span class="hint">每条 ≤ 5 段，每段只能走到横/竖相邻地标；在右图点格子录入</span>
+        </div>
+        <div id="dancerEditors" class="dancer-editors"></div>
+
+        <div class="preset-row">
+          <span class="hint">快速载入示例：</span>
+          <button type="button" class="btn mini" data-preset="chain">跟进步长链（4人1拍）</button>
+          <button type="button" class="btn mini" data-preset="square">四角向心（4人2拍）</button>
+          <button type="button" class="btn mini danger-ghost" data-preset="swap">迎面交错死局（无解）</button>
+        </div>
+
+        <div class="form-error" id="cfgError" hidden></div>
+        <button type="button" class="btn primary big" id="btnCreate">生成拍表并开始排练 →</button>
+        <p class="foot-hint">所有调度与回报均由 Flask 后端实时计算；会话保存在服务进程内存中。</p>
+      </div>
+
+      <div class="panel stage-panel setup-stage-panel">
+        <h2><span class="step-no">3</span> 路线地标图</h2>
+        <div class="board-toolbar">
+          <span class="hint" id="boardHint">点击格子为当前舞者追加地标；点击最后一个地标可撤销</span>
+          <button type="button" class="btn mini" id="btnUndoPoint">撤销末点</button>
+          <button type="button" class="btn mini" id="btnClearRoute">清空当前路线</button>
+        </div>
+        <div class="board-scroll" id="setupBoardScroll">
+          <div id="setupBoard" class="board-host"></div>
+        </div>
+        <div class="legend" id="setupLegend"></div>
+        <div class="rule-note">
+          <p><strong>调度硬规则</strong></p>
+          <ul>
+            <li>每拍每人至多走一段，也可原地等；</li>
+            <li>拍末任意两人不得同格；</li>
+            <li>同一横/竖边上不得两人迎面交错；</li>
+            <li>落点在拍初被“本拍也移动”的人占用时，记为<span class="badge badge-follow">跟步</span>。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 排练 / 回报视图 ============ -->
+  <section id="rehearseView" class="view" hidden>
+    <div class="reh-grid">
+      <div class="panel stage-panel">
+        <div class="stage-head">
+          <h2>换位舞台 <span class="hint" id="stageSubtitle"></span></h2>
+          <div class="beat-nav">
+            <button type="button" class="btn nav-btn" id="pvPrev" title="上一拍">‹</button>
+            <span class="pv-label" id="pvLabel">—</span>
+            <button type="button" class="btn nav-btn" id="pvNext" title="下一拍">›</button>
+            <button type="button" class="btn mini" id="pvPlay">▶ 连播</button>
+            <button type="button" class="btn mini" id="pvPending">回到待报拍</button>
+          </div>
+        </div>
+        <div class="board-scroll" id="stageBoardScroll">
+          <div id="stageBoard" class="board-host"></div>
+        </div>
+        <div class="banner" id="stageBanner" hidden></div>
+        <div class="legend" id="stageLegend"></div>
+      </div>
+
+      <aside class="panel report-panel">
+        <h2>本拍到位回报</h2>
+        <p class="hint" id="pendingBeatLabel">—</p>
+        <p class="hint">领排人勾选本拍按表走到位的人；<strong>未勾选者仍在原地</strong>。</p>
+        <div id="reportChecks" class="report-checks"></div>
+        <div class="report-actions">
+          <button type="button" class="btn primary big" id="btnSubmit">提交本拍实到</button>
+          <button type="button" class="btn danger" id="btnCollision">报告撞位 · 本拍退回</button>
+        </div>
+        <div class="feedback" id="reportFeedback" role="status" aria-live="polite"></div>
+
+        <div class="strategy-row">
+          <label for="rehStrategy">当前排法</label>
+          <select id="rehStrategy">
+            <option value="early">尽早站齐（最短拍数）</option>
+            <option value="low_follow">少跟进步（最少腾位依赖）</option>
+          </select>
+        </div>
+        <div class="session-meta" id="sessionMeta"></div>
+      </aside>
+    </div>
+
+    <div class="panel table-panel">
+      <div class="table-head-row">
+        <h2>拍表</h2>
+        <div class="table-legend">
+          <span class="badge badge-follow">跟步</span>
+          <span class="badge badge-formation">🎯 站齐拍</span>
+          <span class="badge badge-pending">待回报</span>
+          <span class="badge badge-recorded">已记录</span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="beatTable" class="beat-table"></table>
+      </div>
+
+      <h3 class="log-title">回报与退回记录</h3>
+      <div id="historyList" class="history-list"></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

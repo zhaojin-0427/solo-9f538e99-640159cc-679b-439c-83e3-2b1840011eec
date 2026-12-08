@@ -1,0 +1,10 @@
+.git
+.gitignore
+__pycache__/
+**/__pycache__/
+*.pyc
+tests/
+README.md
+.pytest_cache/
+.venv/
+venv/
